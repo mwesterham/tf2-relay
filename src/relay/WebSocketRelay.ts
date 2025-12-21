@@ -80,6 +80,7 @@ export class WebSocketRelay {
 
     this.source.addEventListener("message", (event) => {
       this.lastSourceMessageTs = Date.now(); // Track last message time
+      this.metrics.lastMessageFromSourceMs.set(0); // Reset metric on message received
       const payload = typeof event.data === "string" ? event.data : event.data.toString();
       
       // Count SKU updates
@@ -176,6 +177,11 @@ export class WebSocketRelay {
     this.sourcePingInterval = setInterval(() => {
       if (!this.source) return;
 
+      const silentFor = Date.now() - this.lastSourceMessageTs;
+      
+      // Update the metrics gauge
+      this.metrics.lastMessageFromSourceMs.set(silentFor);
+
       // Send ping to source if connected
       if (this.source.readyState === WebSocket.OPEN) {
         try {
@@ -190,7 +196,6 @@ export class WebSocketRelay {
       }
 
       // Check for silence - if no messages for 30s, force reconnect
-      const silentFor = Date.now() - this.lastSourceMessageTs;
       if (silentFor > 30_000) {
         this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, forcing reconnect`);
         try {

@@ -6,6 +6,7 @@ export class RelayMetrics {
   public messagesForwarded = new client.Counter({ name: "relay_messages_forwarded_total", help: "Total messages forwarded from source to clients" });
   public sourceConnected = new client.Gauge({ name: "relay_source_connected", help: "Source connection state" });
   public sourceReconnects = new client.Counter({ name: "relay_source_reconnects_total", help: "Total source reconnections" });
+  public lastMessageFromSourceMs = new client.Gauge({ name: "relay_last_message_from_source_ms", help: "Milliseconds since last message received from source" });
 
   // SKU updates
   public skuUpdatesForwarded = new client.Counter({

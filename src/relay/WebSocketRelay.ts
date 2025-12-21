@@ -24,6 +24,8 @@ export class WebSocketRelay {
   private source: ReconnectingWebSocket | null = null;
   private clients = new Set<WebSocket>();
   private pingInterval: NodeJS.Timeout | null = null;
+  private sourcePingInterval: NodeJS.Timeout | null = null;
+  private lastSourceMessageTs = Date.now();
 
   private server: http.Server;
   private wss: WebSocketServer;
@@ -48,6 +50,7 @@ export class WebSocketRelay {
       this.logger.info(`WebSocket relay listening on ws://0.0.0.0:${this.port}${this.path}`);
       this.connectToSource();
       this.startClientPing();
+      this.startSourceHeartbeat();
       this.setupShutdown();
     });
   }
@@ -66,6 +69,7 @@ export class WebSocketRelay {
     this.source.addEventListener("open", () => {
       this.logger.info("Connected to source WebSocket.");
       this.metrics.sourceConnected.set(1);
+      this.lastSourceMessageTs = Date.now(); // Reset timestamp on reconnect
     });
 
     this.source.addEventListener("close", (event) => {
@@ -75,6 +79,7 @@ export class WebSocketRelay {
     });
 
     this.source.addEventListener("message", (event) => {
+      this.lastSourceMessageTs = Date.now(); // Track last message time
       const payload = typeof event.data === "string" ? event.data : event.data.toString();
       
       // Count SKU updates
@@ -117,7 +122,9 @@ export class WebSocketRelay {
   private async handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     if (req.url === "/healthz") {
       res.writeHead(200, { "Content-Type": "text/plain" });
-      const ready = this.source?.readyState === WebSocket.OPEN;
+      const connected = this.source?.readyState === WebSocket.OPEN;
+      const recentMessage = Date.now() - this.lastSourceMessageTs < 60_000; // 60s threshold
+      const ready = connected && recentMessage;
       res.end(ready ? "ok" : "degraded");
       return;
     }
@@ -165,10 +172,46 @@ export class WebSocketRelay {
     }, this.pingIntervalMs);
   }
 
+  private startSourceHeartbeat() {
+    this.sourcePingInterval = setInterval(() => {
+      if (!this.source) return;
+
+      // Send ping to source if connected
+      if (this.source.readyState === WebSocket.OPEN) {
+        try {
+          // ReconnectingWebSocket wraps the native WebSocket, so we need to access the underlying socket
+          const nativeWs = (this.source as any)._ws;
+          if (nativeWs && typeof nativeWs.ping === 'function') {
+            nativeWs.ping();
+          }
+        } catch (err) {
+          this.logger.warn({ err }, "Source ping failed");
+        }
+      }
+
+      // Check for silence - if no messages for 30s, force reconnect
+      const silentFor = Date.now() - this.lastSourceMessageTs;
+      if (silentFor > 30_000) {
+        this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, forcing reconnect`);
+        try {
+          this.source.close();
+        } catch {}
+      }
+
+      // Log connection status every minute
+      if (Date.now() % 60_000 < 10_000) {
+        const connected = this.source.readyState === WebSocket.OPEN;
+        const lastMsgAgo = Math.round(silentFor / 1000);
+        this.logger.info(`Source status: connected=${connected}, last_message=${lastMsgAgo}s_ago, clients=${this.clients.size}`);
+      }
+    }, 10_000); // Check every 10 seconds
+  }
+
   private setupShutdown() {
     const shutdown = () => {
       this.logger.info("Shutting down...");
       if (this.pingInterval) clearInterval(this.pingInterval);
+      if (this.sourcePingInterval) clearInterval(this.sourcePingInterval);
 
       for (const ws of this.clients) { try { ws.close(1001, "server-shutdown"); } catch {} }
       if (this.source && this.source.readyState === WebSocket.OPEN) { try { this.source.close(1001, "server-shutdown"); } catch {} }

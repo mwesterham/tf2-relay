@@ -22,9 +22,8 @@ curl http://localhost:8080/healthz
 ### Vending through docker hub
 
 ```
-docker tag backpack-tf-relay:local mwesterham/backpack-tf-relay:latest
-```
-
-```
-docker push mwesterham/backpack-tf-relay:latest
+npm run build \
+&& docker build -t backpack-tf-relay:local . \
+&& docker tag backpack-tf-relay:local mwesterham/backpack-tf-relay:latest \
+&& docker push mwesterham/backpack-tf-relay:latest
 ```

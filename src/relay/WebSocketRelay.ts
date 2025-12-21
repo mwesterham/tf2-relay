@@ -202,13 +202,6 @@ export class WebSocketRelay {
           this.source.close();
         } catch {}
       }
-
-      // Log connection status every minute
-      if (Date.now() % 60_000 < 10_000) {
-        const connected = this.source.readyState === WebSocket.OPEN;
-        const lastMsgAgo = Math.round(silentFor / 1000);
-        this.logger.info(`Source status: connected=${connected}, last_message=${lastMsgAgo}s_ago, clients=${this.clients.size}`);
-      }
     }, 10_000); // Check every 10 seconds
   }
 

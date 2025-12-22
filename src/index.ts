@@ -1,5 +1,6 @@
 import { RelayMetrics } from "./metrics/RelayMetrics.js";
-import { WebSocketRelay, RelayOptions } from "./relay/WebSocketRelay.js";
+import { RelayApplication } from "./components/RelayApplication.js";
+import { RelayOptions } from "./components/HttpServer.js";
 
 const defaultConfig: RelayOptions = {
   sourceUrl: process.env.SOURCE_URL ?? "wss://ws.backpack.tf/events",
@@ -10,5 +11,5 @@ const defaultConfig: RelayOptions = {
 };
 
 const metrics = new RelayMetrics();
-const relay = new WebSocketRelay(defaultConfig, metrics);
+const relay = new RelayApplication(defaultConfig, metrics);
 relay.start();

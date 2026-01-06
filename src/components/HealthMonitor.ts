@@ -33,11 +33,13 @@ export class HealthMonitor {
   private logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
   private clientPingInterval: NodeJS.Timeout | null = null;
   private sourcePingInterval: NodeJS.Timeout | null = null;
+  private lastReconnectAttempt = 0;
+  private reconnectCooldownMs = 60_000; // 1 minute cooldown between reconnect attempts
 
   // Health monitoring constants
-  private static readonly SOURCE_SILENCE_THRESHOLD_MS = 30_000; // 30 seconds
-  private static readonly SOURCE_HEARTBEAT_INTERVAL_MS = 10_000; // 10 seconds
-  private static readonly HEALTH_CHECK_RECENT_MESSAGE_THRESHOLD_MS = 60_000; // 60 seconds
+  private static readonly SOURCE_SILENCE_THRESHOLD_MS = 120_000; // 120 seconds (2 minutes)
+  private static readonly SOURCE_HEARTBEAT_INTERVAL_MS = 30_000; // 30 seconds
+  private static readonly HEALTH_CHECK_RECENT_MESSAGE_THRESHOLD_MS = 180_000; // 180 seconds (3 minutes)
 
   constructor(
     private config: RelayOptions,
@@ -103,6 +105,7 @@ export class HealthMonitor {
   private performSourceHealthCheck(): void {
     const lastMessageTime = this.sourceConnection.getLastMessageTime();
     const silentFor = Date.now() - lastMessageTime;
+    const timeSinceLastReconnect = Date.now() - this.lastReconnectAttempt;
 
     // Update metrics with time since last message
     // Note: This assumes RelayMetrics is accessible through the source connection
@@ -114,9 +117,15 @@ export class HealthMonitor {
     }
 
     // Requirement 6.3: Check for silence - if no messages for threshold time, force reconnect
-    if (silentFor > HealthMonitor.SOURCE_SILENCE_THRESHOLD_MS) {
+    // But only if we haven't attempted a reconnect recently (cooldown period) and not already reconnecting
+    if (silentFor > HealthMonitor.SOURCE_SILENCE_THRESHOLD_MS && 
+        timeSinceLastReconnect > this.reconnectCooldownMs &&
+        !this.sourceConnection.getReconnectionStatus()) {
       this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, triggering reconnection`);
+      this.lastReconnectAttempt = Date.now();
       this.sourceConnection.forceReconnect();
+    } else if (this.sourceConnection.getReconnectionStatus()) {
+      this.logger.debug(`Source reconnection in progress, silent for ${Math.round(silentFor / 1000)}s`);
     }
   }
 

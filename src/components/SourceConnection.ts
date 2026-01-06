@@ -29,6 +29,7 @@ export class SourceConnection {
   private logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
   private source: ReconnectingWebSocket | null = null;
   private lastMessageTime = Date.now();
+  private isReconnecting = false;
 
   constructor(
     private config: RelayOptions,
@@ -46,8 +47,11 @@ export class SourceConnection {
 
     this.source = new ReconnectingWebSocket(this.config.sourceUrl, [], {
       WebSocket,
-      connectionTimeout: 5000,
+      connectionTimeout: 10000, // 10 seconds
       maxRetries: Infinity,
+      maxReconnectionDelay: 30000, // Max 30 seconds between attempts
+      minReconnectionDelay: 1000, // Start with 1 second
+      reconnectionDelayGrowFactor: 1.5, // Exponential backoff
       debug: false
     });
 
@@ -55,6 +59,7 @@ export class SourceConnection {
       this.logger.info("Connected to source WebSocket.");
       this.metrics.sourceConnected.set(1);
       this.lastMessageTime = Date.now(); // Reset timestamp on reconnect
+      this.isReconnecting = false; // Clear reconnecting flag
     });
 
     // Requirement 4.2: WHEN the source connection fails, THE Source_Connection SHALL attempt reconnection automatically
@@ -62,11 +67,13 @@ export class SourceConnection {
       this.logger.warn(`Source closed (code=${event.code}). Reconnecting...`);
       this.metrics.sourceConnected.set(0);
       this.metrics.sourceReconnects.inc();
+      this.isReconnecting = true; // Set reconnecting flag
     });
 
     this.source.addEventListener("error", (error) => {
       this.logger.error({ error }, "Source connection error");
       this.metrics.sourceConnected.set(0);
+      this.isReconnecting = true; // Set reconnecting flag on error
     });
 
     // Requirement 4.3: WHEN a message is received from source, THE Source_Connection SHALL forward it to the Message_Router
@@ -114,6 +121,7 @@ export class SourceConnection {
   disconnect(): void {
     if (this.source) {
       try {
+        this.isReconnecting = false; // Clear reconnecting flag
         this.source.close(1001, "server-shutdown");
         this.metrics.sourceConnected.set(0);
         this.logger.info("Disconnected from source WebSocket");
@@ -149,6 +157,13 @@ export class SourceConnection {
   }
 
   /**
+   * Check if a reconnection is currently in progress.
+   */
+  getReconnectionStatus(): boolean {
+    return this.isReconnecting;
+  }
+
+  /**
    * Get the timestamp of the last message received from source.
    * Requirement 4.4: THE Source_Connection SHALL track connection health and last message timestamps
    */
@@ -181,14 +196,25 @@ export class SourceConnection {
    * Used by HealthMonitor when source is silent for too long.
    */
   forceReconnect(): void {
-    if (this.source) {
-      const silentFor = Date.now() - this.lastMessageTime;
-      this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, forcing reconnect`);
-      try {
-        this.source.close();
-      } catch (err) {
-        this.logger.warn({ err }, "Error during forced reconnect");
-      }
+    if (!this.source) {
+      this.logger.warn("Cannot force reconnect: no source connection");
+      return;
+    }
+
+    if (this.isReconnecting) {
+      this.logger.debug("Reconnection already in progress, skipping force reconnect");
+      return;
+    }
+
+    const silentFor = Date.now() - this.lastMessageTime;
+    this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, forcing reconnect`);
+    this.isReconnecting = true;
+    
+    try {
+      this.source.close();
+    } catch (err) {
+      this.logger.warn({ err }, "Error during forced reconnect");
+      this.isReconnecting = false; // Reset flag on error
     }
   }
 

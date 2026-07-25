@@ -91,7 +91,7 @@ describe('HttpServer', () => {
       
       const response = await makeRequest('/healthz', 'GET', unhealthyConfig.port);
       
-      expect(response.statusCode).toBe(200);
+      expect(response.statusCode).toBe(503);
       expect(response.body).toBe('degraded');
     });
   });

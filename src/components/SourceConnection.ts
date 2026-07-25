@@ -209,9 +209,11 @@ export class SourceConnection {
     const silentFor = Date.now() - this.lastMessageTime;
     this.logger.warn(`No source messages for ${Math.round(silentFor / 1000)}s, forcing reconnect`);
     this.isReconnecting = true;
-    
+
     try {
-      this.source.close();
+      // Use reconnect(), not close() - close() sets _shouldReconnect = false
+      // on the underlying ReconnectingWebSocket, permanently disabling auto-reconnect.
+      this.source.reconnect();
     } catch (err) {
       this.logger.warn({ err }, "Error during forced reconnect");
       this.isReconnecting = false; // Reset flag on error

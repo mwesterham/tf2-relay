@@ -110,14 +110,14 @@ export class HttpServer {
    */
   private async handleHealthCheck(res: http.ServerResponse): Promise<void> {
     const healthStatus = this.getHealthStatus();
-    
-    res.writeHead(200, { 
+
+    // Return "ok" (200) if healthy, "degraded" (503) if not - status code matters
+    // for k8s httpGet probes, which only inspect the response code, not the body.
+    const status = healthStatus.isHealthy ? "ok" : "degraded";
+    res.writeHead(healthStatus.isHealthy ? 200 : 503, {
       "Content-Type": "text/plain",
       "Cache-Control": "no-cache"
     });
-    
-    // Return "ok" if healthy, "degraded" if not
-    const status = healthStatus.isHealthy ? "ok" : "degraded";
     res.end(status);
 
     this.logger.debug({ 

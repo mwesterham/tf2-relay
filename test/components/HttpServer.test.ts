@@ -14,7 +14,7 @@ describe('HttpServer', () => {
     mockMetrics = {
       getMetrics: vi.fn().mockResolvedValue('# Mock metrics data'),
       getContentType: vi.fn().mockReturnValue('text/plain; version=0.0.4; charset=utf-8'),
-    } as any;
+    } as unknown as RelayMetrics;
 
     // Create mock health status function
     mockGetHealthStatus = vi.fn().mockReturnValue({
@@ -118,7 +118,7 @@ describe('HttpServer', () => {
       const errorMetrics = {
         getMetrics: vi.fn().mockRejectedValue(new Error('Metrics error')),
         getContentType: vi.fn().mockReturnValue('text/plain; version=0.0.4; charset=utf-8'),
-      } as any;
+      } as unknown as RelayMetrics;
       
       // Create new server with error metrics and different port
       const errorConfig = { ...config, port: 3002 };
@@ -152,7 +152,7 @@ describe('HttpServer', () => {
         const response = await makeRequest('/healthz', 'POST');
         expect(response.statusCode).toBe(200);
         expect(response.body).toBe('ok');
-      } catch (error) {
+      } catch {
         // If connection fails, just verify the server is running
         expect(httpServer.getServer().listening).toBe(true);
       }

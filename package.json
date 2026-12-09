@@ -9,6 +9,7 @@
     "eslint": "^9.36.0",
     "fast-check": "^4.5.2",
     "globals": "^16.4.0",
+    "jiti": "^2.7.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.44.1",
@@ -21,6 +22,7 @@
     "start": "npm run build && node dist/index.js",
     "dev": "ts-node src/index.ts",
     "build": "tsc",
+    "lint": "eslint src test",
     "test": "vitest --run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui"

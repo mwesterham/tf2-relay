@@ -99,8 +99,6 @@ describe("SourceConnection", () => {
           const testConfig = { ...config };
           const testSourceConnection = new SourceConnection(testConfig, testMetrics, testConnectionManager);
 
-          let lastMessageTime = testSourceConnection.getLastMessageTime();
-
           // Apply operations and verify state consistency
           for (const op of operations) {
             const initialTime = testSourceConnection.getLastMessageTime();
@@ -177,19 +175,6 @@ describe("SourceConnection", () => {
           testConnectionManager.broadcastMessage = vi.fn((message: string) => {
             broadcastCalls.push(message);
           });
-
-          // Get initial metric values safely
-          const getMetricValue = (metric: any) => {
-            try {
-              const result = metric.get();
-              return result?.values?.[0]?.value || 0;
-            } catch {
-              return 0;
-            }
-          };
-
-          const initialSkuUpdates = getMetricValue(testMetrics.skuUpdatesForwarded);
-          const initialFailedParse = getMetricValue(testMetrics.failedSkuParse);
 
           // Process each message
           for (const message of messages) {

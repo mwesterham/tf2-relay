@@ -182,7 +182,7 @@ export class SourceConnection {
 
     try {
       // ReconnectingWebSocket wraps the native WebSocket, so we need to access the underlying socket
-      const nativeWs = (this.source as any)._ws;
+      const nativeWs = (this.source as unknown as { _ws?: WebSocket })._ws;
       if (nativeWs && typeof nativeWs.ping === 'function') {
         nativeWs.ping();
       }

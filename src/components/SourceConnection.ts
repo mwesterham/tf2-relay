@@ -19,6 +19,22 @@ export interface ReconnectTimings {
   maxReconnectionDelayMs?: number;
 }
 
+// reconnecting-websocket removes its listeners and closes the socket when a
+// connection TIMEOUT fires. If the socket is still CONNECTING, `ws` then emits
+// "closed before the connection was established" with no 'error' listener,
+// which Node turns into an uncaught exception (the relay then exited).
+// This subclass keeps a permanent listener so that error is only logged.
+function makeSafeWebSocket(logger: pino.Logger) {
+  return class SafeWebSocket extends WebSocket {
+    constructor(address: string | URL, protocols?: string | string[], options?: WebSocket.ClientOptions) {
+      super(address, protocols, options);
+      this.on("error", (err: Error) => {
+        logger.warn({ err: err.message }, "Source websocket error (will reconnect)");
+      });
+    }
+  };
+}
+
 /**
  * SourceConnection manages the connection to the upstream WebSocket source.
  * 
@@ -34,6 +50,7 @@ export interface ReconnectTimings {
  */
 export class SourceConnection {
   private logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
+  private SafeWebSocket = makeSafeWebSocket(this.logger);
   private source: ReconnectingWebSocket | null = null;
   private lastMessageTime = Date.now();
   private isReconnecting = false;
@@ -53,23 +70,8 @@ export class SourceConnection {
     this.logger.info(`Connecting to source: ${this.config.sourceUrl}`);
     this.metrics.sourceReconnects.inc();
 
-    // reconnecting-websocket removes its listeners and closes the socket when a
-    // connection TIMEOUT fires. If the socket is still CONNECTING, `ws` then emits
-    // "closed before the connection was established" with no 'error' listener,
-    // which Node turns into an uncaught exception (the relay then exited).
-    // This subclass keeps a permanent listener so that error is only logged.
-    const logger = this.logger;
-    class SafeWebSocket extends WebSocket {
-      constructor(address: string | URL, protocols?: string | string[], options?: WebSocket.ClientOptions) {
-        super(address, protocols, options);
-        this.on("error", (err: Error) => {
-          logger.warn({ err: err.message }, "Source websocket error (will reconnect)");
-        });
-      }
-    }
-
     this.source = new ReconnectingWebSocket(this.config.sourceUrl, [], {
-      WebSocket: SafeWebSocket,
+      WebSocket: this.SafeWebSocket,
       connectionTimeout: this.timings.connectionTimeoutMs ?? 10000, // 10 seconds
       maxRetries: Infinity,
       maxReconnectionDelay: this.timings.maxReconnectionDelayMs ?? 30000, // Max 30 seconds between attempts

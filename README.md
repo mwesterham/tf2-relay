@@ -17,7 +17,13 @@ npx wscat -c ws://0.0.0.0:8080/forwarded
 ```
 curl http://localhost:8080/metrics
 curl http://localhost:8080/healthz
+curl http://localhost:8080/readyz
 ```
+
+- `/healthz` is the **liveness** probe. It returns `200 ok` whenever the process and its event loop respond, even while the backpack.tf source is disconnected and reconnecting. Point the Kubernetes `livenessProbe` here.
+- `/readyz` is the **readiness** probe. It returns `200 ok` when the source is connected and has sent a message in the last 180 s, otherwise `503 degraded`. Point the Kubernetes `readinessProbe` here.
+
+A source websocket timeout or error is logged and reconnected with backoff (1 s up to 30 s); it never exits the process.
 
 ### Vending through docker hub
 

@@ -59,7 +59,7 @@ describe('HttpServer', () => {
     });
   });
 
-  describe('health check endpoint', () => {
+  describe('liveness endpoint (/healthz)', () => {
     it('should return "ok" when system is healthy', async () => {
       await httpServer.start();
       
@@ -69,10 +69,9 @@ describe('HttpServer', () => {
       expect(response.headers['content-type']).toBe('text/plain');
       expect(response.headers['cache-control']).toBe('no-cache');
       expect(response.body).toBe('ok');
-      expect(mockGetHealthStatus).toHaveBeenCalled();
     });
 
-    it('should return "degraded" when system is unhealthy', async () => {
+    it('should still return 200 while the source is disconnected', async () => {
       // Stop the current server first
       await httpServer.stop();
       
@@ -91,6 +90,40 @@ describe('HttpServer', () => {
       
       const response = await makeRequest('/healthz', 'GET', unhealthyConfig.port);
       
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe('ok');
+      expect(unhealthyMockGetHealthStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readiness endpoint (/readyz)', () => {
+    it('should return 200 "ok" when the source is connected', async () => {
+      await httpServer.start();
+
+      const response = await makeRequest('/readyz');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('text/plain');
+      expect(response.headers['cache-control']).toBe('no-cache');
+      expect(response.body).toBe('ok');
+      expect(mockGetHealthStatus).toHaveBeenCalled();
+    });
+
+    it('should return 503 "degraded" while the source is disconnected', async () => {
+      await httpServer.stop();
+
+      const unhealthy = vi.fn().mockReturnValue({
+        sourceConnected: false,
+        lastSourceMessage: 70000,
+        clientCount: 0,
+        isHealthy: false
+      });
+      const unhealthyConfig = { ...config, port: 3001 };
+      httpServer = new HttpServer(unhealthyConfig, mockMetrics, unhealthy);
+      await httpServer.start();
+
+      const response = await makeRequest('/readyz', 'GET', unhealthyConfig.port);
+
       expect(response.statusCode).toBe(503);
       expect(response.body).toBe('degraded');
     });

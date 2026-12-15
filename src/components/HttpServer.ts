@@ -21,7 +21,7 @@ export interface HealthStatus {
  * HttpServer handles HTTP request processing for health checks and metrics endpoints.
  * 
  * Responsibilities:
- * - Handle HTTP requests for health check endpoint (/healthz)
+ * - Handle HTTP requests for liveness (/healthz) and readiness (/readyz)
  * - Handle HTTP requests for metrics endpoint (/metrics)
  * - Provide appropriate error responses for invalid requests
  * - Manage HTTP server lifecycle (start/stop)
@@ -87,7 +87,13 @@ export class HttpServer {
     try {
       // Requirement 2.1: Handle health check endpoint
       if (req.url === "/healthz") {
-        await this.handleHealthCheck(res);
+        this.handleLiveness(res);
+        return;
+      }
+
+      // Readiness: reflects upstream connectivity
+      if (req.url === "/readyz") {
+        this.handleReadiness(res);
         return;
       }
 
@@ -105,14 +111,25 @@ export class HttpServer {
   }
 
   /**
-   * Handle health check requests.
-   * Requirement 2.1: WHEN an HTTP request is made to /healthz, THE HTTP_Server SHALL return connection status without involving WebSocket logic
+   * Liveness probe (/healthz): 200 whenever the process and event loop respond.
+   * It must NOT depend on the upstream source, otherwise the kubelet kills the
+   * pod during a normal reconnect.
    */
-  private async handleHealthCheck(res: http.ServerResponse): Promise<void> {
-    const healthStatus = this.getHealthStatus();
+  private handleLiveness(res: http.ServerResponse): void {
+    res.writeHead(200, {
+      "Content-Type": "text/plain",
+      "Cache-Control": "no-cache"
+    });
+    res.end("ok");
+  }
 
-    // Return "ok" (200) if healthy, "degraded" (503) if not - status code matters
-    // for k8s httpGet probes, which only inspect the response code, not the body.
+  /**
+   * Readiness probe (/readyz): 200 "ok" when the source is connected and
+   * recently active, otherwise 503 "degraded". k8s httpGet probes only inspect
+   * the status code, not the body.
+   */
+  private handleReadiness(res: http.ServerResponse): void {
+    const healthStatus = this.getHealthStatus();
     const status = healthStatus.isHealthy ? "ok" : "degraded";
     res.writeHead(healthStatus.isHealthy ? 200 : 503, {
       "Content-Type": "text/plain",
@@ -120,10 +137,7 @@ export class HttpServer {
     });
     res.end(status);
 
-    this.logger.debug({ 
-      healthStatus, 
-      response: status 
-    }, "Health check request handled");
+    this.logger.debug({ healthStatus, response: status }, "Readiness request handled");
   }
 
   /**

@@ -12,6 +12,13 @@ export interface RelayOptions {
   pingIntervalMs: number;
 }
 
+/** Optional reconnect timings (defaults are the production values). */
+export interface ReconnectTimings {
+  connectionTimeoutMs?: number;
+  minReconnectionDelayMs?: number;
+  maxReconnectionDelayMs?: number;
+}
+
 /**
  * SourceConnection manages the connection to the upstream WebSocket source.
  * 
@@ -34,7 +41,8 @@ export class SourceConnection {
   constructor(
     private config: RelayOptions,
     private metrics: RelayMetrics,
-    private connectionManager: ConnectionManager
+    private connectionManager: ConnectionManager,
+    private timings: ReconnectTimings = {}
   ) {}
 
   /**
@@ -45,12 +53,27 @@ export class SourceConnection {
     this.logger.info(`Connecting to source: ${this.config.sourceUrl}`);
     this.metrics.sourceReconnects.inc();
 
+    // reconnecting-websocket removes its listeners and closes the socket when a
+    // connection TIMEOUT fires. If the socket is still CONNECTING, `ws` then emits
+    // "closed before the connection was established" with no 'error' listener,
+    // which Node turns into an uncaught exception (the relay then exited).
+    // This subclass keeps a permanent listener so that error is only logged.
+    const logger = this.logger;
+    class SafeWebSocket extends WebSocket {
+      constructor(address: string | URL, protocols?: string | string[], options?: WebSocket.ClientOptions) {
+        super(address, protocols, options);
+        this.on("error", (err: Error) => {
+          logger.warn({ err: err.message }, "Source websocket error (will reconnect)");
+        });
+      }
+    }
+
     this.source = new ReconnectingWebSocket(this.config.sourceUrl, [], {
-      WebSocket,
-      connectionTimeout: 10000, // 10 seconds
+      WebSocket: SafeWebSocket,
+      connectionTimeout: this.timings.connectionTimeoutMs ?? 10000, // 10 seconds
       maxRetries: Infinity,
-      maxReconnectionDelay: 30000, // Max 30 seconds between attempts
-      minReconnectionDelay: 1000, // Start with 1 second
+      maxReconnectionDelay: this.timings.maxReconnectionDelayMs ?? 30000, // Max 30 seconds between attempts
+      minReconnectionDelay: this.timings.minReconnectionDelayMs ?? 1000, // Start with 1 second
       reconnectionDelayGrowFactor: 1.5, // Exponential backoff
       debug: false
     });
